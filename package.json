@@ -1,6 +1,6 @@
 {
   "name": "opencode-auto-judge",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "opencode server plugin that asks a separate judge model whether each permission request may run, in the spirit of Claude Code's auto mode",
   "license": "MIT",
   "repository": {

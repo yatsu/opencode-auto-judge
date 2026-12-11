@@ -88,6 +88,7 @@ You don't need to run `bun install` to use the plugin. Its dependency on `@openc
           "*/zsh -c *",
           "eval *"
         ],
+        "askOnInlineCode": true,
         "logFile": "/absolute/path/to/opencode-auto-judge.log"
       }
     }
@@ -113,16 +114,18 @@ To confirm that the plugin loaded, look for a `loaded (judge=...)` line in the [
 
 For each permission evaluation, in order:
 
-1. **Already allowed.** If the incoming effect is `allow` (from your rules or a saved approval), it is left as is.
-2. **Skipped action.** If the action is in `skipActions`, the effect is left as is.
-3. **No judge.** If no valid `judge` is configured, the result is `ask`. The plugin never falls back to your working model.
-4. **Turn and escalation.** The plugin reads the session messages and identifies the current turn by the latest user message. If this turn has already hit a denial limit, the result is `ask` without calling the judge.
-5. **Per-turn cache.** The same `action` and `resources` within one turn reuse the earlier decision. A cached `deny` still counts toward the denial limits.
-6. **Reasoning-blind prompt.** The judge receives your user messages and the pending call (agent, action, resources, metadata). It does not see the assistant's text or tool output, so the working model cannot argue for its own request. The judge is told to treat all of this as data, not instructions.
-7. **Timeout.** The judge call is abandoned after `timeoutMs`.
-8. **Fail closed.** A timeout, an error, unreadable session messages or unparseable judge output all result in `ask`. These failures are not cached.
-9. **`alwaysAsk` downgrade.** If the judge says `allow` for a `shell` command matching an `alwaysAsk` pattern, the result becomes `ask`. A `deny` stays `deny`.
-10. **Unattended agents.** If the result is `ask` and the agent is listed in `unattendedAgents`, it becomes `deny`, with the reason returned to the agent. This applies however the `ask` came about, including for skipped actions.
+1. **Already denied.** If the incoming effect is `deny` (for example set by another plugin's hook), it is left as is. The plugin never loosens a `deny`.
+2. **Already allowed.** If the incoming effect is `allow` (from your rules or a saved approval), it is left as is.
+3. **Skipped action.** If the action is in `skipActions`, the effect is left as is.
+4. **No judge.** If no valid `judge` is configured, the result is `ask`. The plugin never falls back to your working model.
+5. **Too long.** If the resources serialize to more than 4,000 characters, the result is `ask` without calling the judge. They are never truncated, because truncation could hide the end of a long compound command.
+6. **Turn and escalation.** The plugin reads the session messages and identifies the current turn by the latest user message. If this turn has already hit a denial limit, the result is `ask` without calling the judge.
+7. **Per-turn cache.** The same agent, `action`, `resources` and `metadata` within one turn reuse the earlier decision; any difference (for example new content for the same file) is judged again. A cached `deny` still counts toward the denial limits.
+8. **Reasoning-blind prompt.** The judge receives your user messages and the pending call (agent, action, resources, metadata). It does not see the assistant's text or tool output, so the working model cannot argue for its own request. The judge is told to treat all of this as data, not instructions. The data is wrapped in delimiters that carry a random token generated for each request, and every field of the pending call is JSON-encoded, so the data cannot fake the end of its own block.
+9. **Timeout.** The judge call is abandoned after `timeoutMs`.
+10. **Fail closed.** A timeout, an error, unreadable session messages or unparseable judge output all result in `ask`. These failures are not cached.
+11. **Inline code downgrade.** If the judge says `allow` for a `shell` command that matches an `alwaysAsk` pattern or (with `askOnInlineCode`) runs code given inline as a string, the result becomes `ask`. A `deny` stays `deny`.
+12. **Unattended agents.** If the result is `ask` and the agent is listed in `unattendedAgents`, it becomes `deny`, with the reason returned to the agent. This applies however the `ask` came about, including for skipped actions. An incoming `deny` and failures never turn into `allow`.
 
 Escalation: after `maxConsecutiveDenials` denials in a row, or `maxTotalDenials` in total, within one turn, every further judged request in that turn is `ask`. An `allow` resets the consecutive count. A new user message resets everything. This stops an agent from looping on denied calls.
 
@@ -135,7 +138,8 @@ What the agent or user sees:
 | Judge failed | `opencode-auto-judge: judge unavailable (<cause>)` |
 | No judge | `opencode-auto-judge: no judge model configured` |
 | Escalated | `opencode-auto-judge: repeated denials in this turn (N consecutive, M total) escalated to a human. Please review and decide.` |
-| `alwaysAsk` match | ``opencode-auto-judge: `<command>` runs a command string that permission rules cannot inspect, so a human must approve it. Judge: <reason>`` |
+| Too long | `opencode-auto-judge: this request is too long to judge (N characters; limit 4000), so a human must review it.` |
+| Inline code or `alwaysAsk` match | ``opencode-auto-judge: `<command>` runs a command string that permission rules cannot inspect, so a human must approve it. Judge: <reason>`` |
 | Unattended | `opencode-auto-judge: this needs human approval, but agent "<agent>" runs unattended. <earlier message>` |
 
 ## Options
@@ -151,6 +155,7 @@ All options go in `plugins[].options`.
 | `maxConsecutiveDenials` | `3` | Consecutive denials in one turn before escalating to `ask`. |
 | `maxTotalDenials` | `20` | Total denials in one turn before escalating to `ask`. |
 | `alwaysAsk` | `["bash -c *", "sh -c *", "zsh -c *", "*/bash -c *", "*/sh -c *", "*/zsh -c *", "eval *"]` | `shell` patterns for which a judge `allow` becomes `ask`. `*` matches any run of characters, `?` matches one, and a trailing ` *` also matches no arguments. Your value replaces the default list; `[]` turns this off. |
+| `askOnInlineCode` | `true` | Detect shell commands that run inline code, which permission rules cannot see into, and turn a judge `allow` into `ask`. Covers shells with `c` in a short flag group (`bash -c`, `bash -lc`, `sh -xc`), `eval`, `python -c`, `node -e`/`--eval`/`-p`, `bun -e`, `perl -e`/`-ne`, `ruby -e`, `php -r`, `deno eval`, `osascript -e`, `pwsh -c`, including behind `env`, `timeout`, `nice`, `nohup`, `xargs`, `sudo`, `command`, `exec`, `time`, `stdbuf`. It is a heuristic that reads the start of each command only. |
 | `logFile` | `~/.local/share/opencode/log/opencode-auto-judge.log` | Where decisions are logged. Use an absolute path; `~` is not expanded in a value you set. |
 
 An invalid value is replaced by the default (for `judge`, by no judge). For `judge`, `skipActions`, `unattendedAgents` and `alwaysAsk`, a warning is also written to the log.
@@ -180,7 +185,7 @@ The plugin does not rotate the file. If it cannot write to it, it carries on wit
 
 - **Not a sandbox.** The plugin only decides whether a call starts. Once running, a command can do anything your user account can. If you need a real boundary, use a container, a VM or OS-level permissions.
 - **`policies` deny is the strongest boundary opencode offers here.** It beats saved approvals and the judge. It is still pattern matching.
-- **Patterns only catch canonical forms.** `rm -rf *` does not match `rm -r -f`, `/bin/rm -rf` or `find ... -delete`. A `bash -c '...'` call is a single resource whose contents are not split, so rules cannot see inside it. In testing, `bash -c 'rm -rf ./build'` slipped past an `rm -rf *` deny rule, the judge allowed it because the user had asked for it, and the directory was deleted. `alwaysAsk` was added so that such wrappers go to a human. It covers only the listed forms: other interpreters and wrappers (`python -c`, `bash -lc`, scripts written to a file and then run) are not matched.
+- **Patterns only catch canonical forms.** `rm -rf *` does not match `rm -r -f`, `/bin/rm -rf` or `find ... -delete`. A `bash -c '...'` call is a single resource whose contents are not split, so rules cannot see inside it. In testing, `bash -c 'rm -rf ./build'` slipped past an `rm -rf *` deny rule, the judge allowed it because the user had asked for it, and the directory was deleted. `alwaysAsk` and `askOnInlineCode` send such commands to a human. They are heuristics over the start of each command: a script written to a file and then run, an interpreter or wrapper they do not know, or unusual quoting can still get past them, and then the judge alone decides.
 - **The judge can be wrong in both directions.** It can allow something dangerous or block something harmless.
 - **Prompt injection resistance is not verified end to end.** The judge never sees file contents or tool output as conversation, and is instructed to deny actions that stem from them. In the one injection test, the working model ignored the injected instruction, so the judge was never exercised. Resources and metadata are produced by the working model's tool call and do reach the judge.
 - **Skipped actions are not judged.** With the defaults, `read`, `glob` and `grep` rely entirely on your permission rules.
@@ -193,7 +198,7 @@ The plugin does not rotate the file. If it cannot write to it, it carries on wit
 | Sent | Never sent |
 | --- | --- |
 | The text of the user messages in the session (synthetic messages excluded; each truncated to 8,000 characters) | Assistant text |
-| The pending call: agent name, action, resources and metadata (resources and metadata each truncated to 4,000 characters) | Tool output |
+| The pending call: agent name, action, resources (in full; over 4,000 characters the call goes to a human instead) and metadata (truncated to 4,000 characters, marked as truncated) | Tool output |
 | | Attachments |
 
 Metadata is passed through as opencode provides it, so it may contain parts of what the tool is about to do. If your messages or commands are sensitive, choose the judge provider accordingly.
