@@ -62,6 +62,16 @@ These are security properties. Do not weaken them, and keep a test for each.
   sent to the judge change.
 - Keep code, comments, commit messages and documentation in English.
 
+## Commit messages
+
+Write the first line in [Conventional Commits](https://www.conventionalcommits.org/) form:
+`<type>(<optional scope>): <summary>`, lowercase summary, no trailing period.
+
+- Types: `feat`, `fix`, `docs`, `test`, `refactor`, `chore`, `build`, `ci`.
+- Use `fix(security)` for bypasses and other security fixes, and `docs(readme)` for README-only
+  changes.
+- Explain what changed and why in the body.
+
 ## Testing against real opencode
 
 Unit tests do not cover the plugin loader or real models. For end-to-end checks:
