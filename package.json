@@ -1,0 +1,36 @@
+{
+  "name": "opencode-auto-judge",
+  "version": "0.1.0",
+  "description": "opencode server plugin that asks a separate judge model whether each permission request may run, in the spirit of Claude Code's auto mode",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yatsu/opencode-auto-judge.git"
+  },
+  "homepage": "https://github.com/yatsu/opencode-auto-judge",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./index.ts"
+  },
+  "files": [
+    "index.ts",
+    "lib.ts",
+    "README.md",
+    "LICENSE"
+  ],
+  "keywords": [
+    "opencode",
+    "opencode-plugin",
+    "permissions",
+    "llm-judge"
+  ],
+  "scripts": {
+    "test": "bun test",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@opencode/plugin": "2.5.1",
+    "@types/bun": "^1.4.5"
+  }
+}
