@@ -204,7 +204,15 @@ function baseName(token: string): string {
 
 type ScanResult = "inline" | "operand" | "end"
 
-const INFO_FLAGS = ["--version", "-v", "-V", "--help", "-h"]
+/** Flags that only print version or help, per program family. Anything else counts as running code. */
+const INFO_FLAGS = {
+  shell: ["--version", "--help"],
+  python: ["--version", "-V", "--help", "-h"],
+  node: ["-v", "--version", "--help", "-h"],
+  perl: ["-v", "--version", "--help", "-h"],
+  php: ["-v", "--version", "--help", "-h"],
+  none: [] as string[],
+} as const
 const REDIRECTION = /^[0-9]*[<>]/
 
 /**
@@ -220,6 +228,8 @@ function scanOptions(
 ): ScanResult {
   for (let index = 0; index < rest.length; index++) {
     const token = rest[index]
+    // Process substitution or command substitution computes the program at run time.
+    if (/[<>]\(|\$\(|`/.test(token)) return "inline"
     if (token.startsWith("<<")) return "inline" // here-document or here-string
     if (REDIRECTION.test(token)) {
       if (/^[0-9]*[<>]+&?$/.test(token)) index++ // the target is the next token
@@ -235,12 +245,24 @@ function scanOptions(
   return "end"
 }
 
-function runsInlineCode(result: ScanResult, rest: readonly string[]): boolean {
+function runsInlineCode(result: ScanResult, rest: readonly string[], infoFlags: readonly string[]): boolean {
   if (result === "inline") return true
   if (result === "operand") return false
-  // No script given: the program reads its code from stdin (for example after a pipe),
-  // unless it was only asked for its version or help.
-  return !rest.some((token) => INFO_FLAGS.includes(token))
+  // No script given: the program reads its code from stdin (for example after a pipe or a
+  // `<` redirection). The only exception is a command made of version or help flags alone.
+  const options = rest.filter((token) => !REDIRECTION.test(token))
+  const infoOnly = options.length > 0 && rest.every((token) => infoFlags.includes(token))
+  return !infoOnly
+}
+
+/**
+ * A program name the shell computes (a variable, command substitution, brace expansion, glob or
+ * ANSI-C quoting) cannot be checked by name, so it is treated as opaque. `$HOME/` and `~/`
+ * prefixes are allowed, since they only locate a fixed path.
+ */
+function isComputedProgram(rawToken: string): boolean {
+  const rest = rawToken.replace(/^(\$HOME|\$\{HOME\}|~)\//, "")
+  return /[$`{}*?[\]]/.test(rest)
 }
 
 /** Removes quotes and backslashes, so `'bash'`, `ba''sh` and `b\\ash` read as `bash`. */
@@ -258,11 +280,11 @@ function unquote(token: string): string {
  * one is checked. Only the start of each command is read, so `kubectl run p -- sh -c` is not matched.
  */
 export function findInlineCode(command: string): boolean {
-  const tokens = String(command)
+  const raw = String(command)
     .trim()
     .split(/\s+/)
-    .map(unquote)
     .filter((token) => token !== "")
+  const tokens = raw.map(unquote)
   let index = 0
   while (index < tokens.length && ASSIGNMENT.test(tokens[index])) index++
 
@@ -280,21 +302,26 @@ export function findInlineCode(command: string): boolean {
     if (name === "timeout" && index < tokens.length) index++ // the duration
   }
   if (index >= tokens.length) return false
+  if (isComputedProgram(raw[index])) return true
 
   const name = baseName(tokens[index])
   const rest = tokens.slice(index + 1)
-  const check = (isInline: (token: string) => boolean, withArgument?: readonly string[], runsNamedProgram?: readonly string[]) =>
-    runsInlineCode(scanOptions(rest, isInline, withArgument, runsNamedProgram), rest)
+  const check = (
+    infoFlags: readonly string[],
+    isInline: (token: string) => boolean,
+    withArgument?: readonly string[],
+    runsNamedProgram?: readonly string[],
+  ) => runsInlineCode(scanOptions(rest, isInline, withArgument, runsNamedProgram), rest, infoFlags)
 
   if (name === "eval") return true
   if (SHELLS.test(name)) {
-    return check((token) => /^-[A-Za-z]*[cs][A-Za-z]*$/.test(token) || /^-(command|Command)$/.test(token), ["-o", "+o", "-O", "+O"])
+    return check(INFO_FLAGS.shell, (token) => /^-[A-Za-z]*[cs][A-Za-z]*$/.test(token) || /^-(command|Command)$/.test(token), ["-o", "+o", "-O", "+O"])
   }
-  if (/^(python|pypy)[0-9.]*$/.test(name)) return check((token) => /^-[A-Za-z]*c$/.test(token), ["-W", "-X"], ["-m"])
-  if (/^(node|nodejs|bun)$/.test(name)) return check((token) => ["-e", "--eval", "-p", "--print"].includes(token), ["-r", "--require", "--import"])
-  if (/^(perl|ruby)$/.test(name)) return check((token) => /^-[A-Za-z]*[eE][A-Za-z]*$/.test(token), ["-I", "-M", "-r"])
-  if (name === "php") return check((token) => token === "-r", ["-d", "-c"])
-  if (name === "osascript") return check((token) => token === "-e", ["-l"])
+  if (/^(python|pypy)[0-9.]*$/.test(name)) return check(INFO_FLAGS.python, (token) => /^-[A-Za-z]*c$/.test(token), ["-W", "-X"], ["-m"])
+  if (/^(node|nodejs|bun)$/.test(name)) return check(INFO_FLAGS.node, (token) => ["-e", "--eval", "-p", "--print"].includes(token), ["-r", "--require", "--import"])
+  if (/^(perl|ruby)$/.test(name)) return check(INFO_FLAGS.perl, (token) => /^-[A-Za-z]*[eE][A-Za-z]*$/.test(token), ["-I", "-M", "-r"])
+  if (name === "php") return check(INFO_FLAGS.php, (token) => token === "-r", ["-d", "-c"])
+  if (name === "osascript") return check(INFO_FLAGS.none, (token) => token === "-e", ["-l"])
   if (name === "deno") return rest.find((token) => !token.startsWith("-")) === "eval"
   return false
 }
