@@ -9,6 +9,7 @@ import {
   matchesPattern,
   findInlineCode,
   RESOURCES_LIMIT,
+  METADATA_LIMIT,
   latestUserMessageID,
   parseDecision,
   resolveOptions,
@@ -160,13 +161,13 @@ describe("buildJudgePrompt", () => {
     expect(latestUserMessageID([{ id: "msg_9", type: "assistant" }])).toBeUndefined()
   })
 
-  test("truncates metadata to about 4000 characters", () => {
+  test("truncates metadata to METADATA_LIMIT characters", () => {
     const prompt = buildJudgePrompt({
       userTexts: [],
-      pending: { action: "shell", resources: ["ls"], metadata: { blob: "x".repeat(10_000) } },
+      pending: { action: "shell", resources: ["ls"], metadata: { blob: "x".repeat(METADATA_LIMIT * 2) } },
     })
-    expect(prompt).toContain("TRUNCATED: first 4000 of")
-    expect(prompt.length).toBeLessThan(8000)
+    expect(prompt).toContain(`TRUNCATED: first ${METADATA_LIMIT} of`)
+    expect(prompt.length).toBeLessThan(METADATA_LIMIT + 4000)
   })
 })
 
@@ -588,7 +589,7 @@ describe("oversized input fails closed", () => {
   test("truncated metadata is flagged to the judge", () => {
     const prompt = buildJudgePrompt({
       userTexts: ["edit"],
-      pending: { action: "edit", resources: ["a.ts"], metadata: { diff: "y".repeat(10_000) } },
+      pending: { action: "edit", resources: ["a.ts"], metadata: { diff: "y".repeat(METADATA_LIMIT + 10) } },
       nonce: "n",
     })
     expect(prompt).toContain("TRUNCATED")
@@ -669,6 +670,65 @@ describe("findInlineCode", () => {
   test("can be turned off", async () => {
     const { evaluator } = makeEvaluator({ options: options({ alwaysAsk: [], askOnInlineCode: false }) })
     const result = await evaluator.evaluate(event({ resources: ["bash -lc 'make'"] }))
+    expect(result.effect).toBe("allow")
+  })
+})
+
+// ---------------------------------------------------------------- second security review
+
+describe("findInlineCode: stdin, quoting and here-strings", () => {
+  test.each([
+    "bash",
+    "sh",
+    "/bin/bash -",
+    "bash -s",
+    "bash -l",
+    "python3",
+    "node",
+    "perl",
+    "'bash' -c ls",
+    '"sh" -c ls',
+    "b\\ash -c ls",
+    "ba''sh -c ls",
+    "bash <<< 'rm -rf x'",
+    "bash <<EOF",
+    "python - <<EOF",
+    "env bash",
+    "xargs sh",
+  ])("detects %s", (command) => {
+    expect(findInlineCode(command)).toBe(true)
+  })
+
+  test.each(["bash --version", "python3 --version", "node -v", "bash script.sh", "python3 -m pytest", "node app.js"])(
+    "ignores %s",
+    (command) => {
+      expect(findInlineCode(command)).toBe(false)
+    },
+  )
+})
+
+describe("truncated metadata cannot be allowed", () => {
+  test("a judge allow becomes ask when metadata was truncated", async () => {
+    const { evaluator, calls } = makeEvaluator()
+    const result = await evaluator.evaluate(
+      event({ action: "edit", resources: ["src/big.ts"], metadata: { diff: "z".repeat(METADATA_LIMIT + 10) } }),
+    )
+    expect(calls).toHaveLength(1)
+    expect(result.effect).toBe("ask")
+    expect(result.message).toContain("too large")
+  })
+
+  test("a judge deny stays deny when metadata was truncated", async () => {
+    const { evaluator } = makeEvaluator({ judge: async () => deny() })
+    const result = await evaluator.evaluate(
+      event({ action: "edit", resources: ["src/big.ts"], metadata: { diff: "z".repeat(METADATA_LIMIT + 10) } }),
+    )
+    expect(result.effect).toBe("deny")
+  })
+
+  test("metadata within the limit is judged normally", async () => {
+    const { evaluator } = makeEvaluator()
+    const result = await evaluator.evaluate(event({ action: "edit", resources: ["src/a.ts"], metadata: { diff: "z".repeat(1000) } }))
     expect(result.effect).toBe("allow")
   })
 })

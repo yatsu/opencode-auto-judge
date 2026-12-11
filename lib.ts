@@ -31,7 +31,11 @@ export const DEFAULT_ALWAYS_ASK: readonly string[] = [
 /** Actions that can never be put on the skip list, whatever the options say. */
 export const NEVER_SKIPPED_ACTIONS: readonly string[] = ["external_directory"]
 
-export const METADATA_LIMIT = 4000
+/**
+ * Metadata (for example an edit's diff) is shown to the judge up to this many characters.
+ * Beyond it the judge sees a truncated copy, so a judge `allow` is turned into `ask`.
+ */
+export const METADATA_LIMIT = 16000
 /**
  * Upper bound on the serialized resources. Anything longer goes to a human instead of the
  * judge: truncating would hide the tail of a long compound command from the judge.
@@ -198,27 +202,67 @@ function baseName(token: string): string {
   return token.slice(token.lastIndexOf("/") + 1)
 }
 
-/** Returns true when an option list (tokens after the program) reaches `test` before the first operand. */
-function scanOptions(rest: readonly string[], test: (token: string) => boolean, withArgument: readonly string[] = []): boolean {
+type ScanResult = "inline" | "operand" | "end"
+
+const INFO_FLAGS = ["--version", "-v", "-V", "--help", "-h"]
+const REDIRECTION = /^[0-9]*[<>]/
+
+/**
+ * Walks the options after a shell or interpreter and reports what it reaches first:
+ * inline code (`-c`, `-e`, `-`, a here-document or here-string), an operand (a script or
+ * module to run), or the end of the command (nothing to run: the program reads stdin).
+ */
+function scanOptions(
+  rest: readonly string[],
+  isInline: (token: string) => boolean,
+  withArgument: readonly string[] = [],
+  runsNamedProgram: readonly string[] = [],
+): ScanResult {
   for (let index = 0; index < rest.length; index++) {
     const token = rest[index]
-    if (token === "--") return false
-    if (test(token)) return true
-    if (!token.startsWith("-") && !token.startsWith("+")) return false
+    if (token.startsWith("<<")) return "inline" // here-document or here-string
+    if (REDIRECTION.test(token)) {
+      if (/^[0-9]*[<>]+&?$/.test(token)) index++ // the target is the next token
+      continue
+    }
+    if (token === "--") return index + 1 < rest.length ? "operand" : "end"
+    if (token === "-") return "inline" // read the program from stdin
+    if (isInline(token)) return "inline"
+    if (runsNamedProgram.includes(token)) return "operand"
+    if (!token.startsWith("-") && !token.startsWith("+")) return "operand"
     if (withArgument.includes(token)) index++
   }
-  return false
+  return "end"
+}
+
+function runsInlineCode(result: ScanResult, rest: readonly string[]): boolean {
+  if (result === "inline") return true
+  if (result === "operand") return false
+  // No script given: the program reads its code from stdin (for example after a pipe),
+  // unless it was only asked for its version or help.
+  return !rest.some((token) => INFO_FLAGS.includes(token))
+}
+
+/** Removes quotes and backslashes, so `'bash'`, `ba''sh` and `b\\ash` read as `bash`. */
+function unquote(token: string): string {
+  return token.replace(/['"\\]/g, "")
 }
 
 /**
- * Heuristic: does this shell command run code given inline as a string, which permission
- * patterns cannot see into? Covers shells with a `c` in a short flag group (`bash -lc`),
- * common interpreters (`python -c`, `node -e`, `perl -ne`, `deno eval`, ...), `eval`, and the
- * wrappers in front of them (`env`, `timeout`, `nice`, `xargs`, `nohup`, `sudo`, ...).
- * It only looks at the start of the command, so `kubectl run p -- sh -c` is not matched.
+ * Heuristic: does this shell command run code that permission patterns cannot see into?
+ * Covers shells with `c` or `s` in a short flag group (`bash -lc`, `bash -s`), common
+ * interpreters (`python -c`, `node -e`, `perl -ne`, `deno eval`, ...), `eval`, here-documents
+ * and here-strings, and a shell or interpreter with no script, which reads its code from stdin
+ * (`... | bash`). Wrappers in front (`env`, `timeout`, `nice`, `xargs`, `nohup`, `sudo`, ...) are
+ * skipped. opencode splits compound commands (`&&`, `;`, `|`) into separate resources, and each
+ * one is checked. Only the start of each command is read, so `kubectl run p -- sh -c` is not matched.
  */
 export function findInlineCode(command: string): boolean {
-  const tokens = String(command).trim().split(/\s+/).filter((token) => token !== "")
+  const tokens = String(command)
+    .trim()
+    .split(/\s+/)
+    .map(unquote)
+    .filter((token) => token !== "")
   let index = 0
   while (index < tokens.length && ASSIGNMENT.test(tokens[index])) index++
 
@@ -239,15 +283,18 @@ export function findInlineCode(command: string): boolean {
 
   const name = baseName(tokens[index])
   const rest = tokens.slice(index + 1)
+  const check = (isInline: (token: string) => boolean, withArgument?: readonly string[], runsNamedProgram?: readonly string[]) =>
+    runsInlineCode(scanOptions(rest, isInline, withArgument, runsNamedProgram), rest)
+
   if (name === "eval") return true
   if (SHELLS.test(name)) {
-    return scanOptions(rest, (token) => /^-[A-Za-z]*c[A-Za-z]*$/.test(token) || /^-(command|Command)$/.test(token), ["-o", "+o", "-O", "+O"])
+    return check((token) => /^-[A-Za-z]*[cs][A-Za-z]*$/.test(token) || /^-(command|Command)$/.test(token), ["-o", "+o", "-O", "+O"])
   }
-  if (/^(python|pypy)[0-9.]*$/.test(name)) return scanOptions(rest, (token) => /^-[A-Za-z]*c$/.test(token), ["-W", "-X", "-m"])
-  if (/^(node|nodejs|bun)$/.test(name)) return scanOptions(rest, (token) => ["-e", "--eval", "-p", "--print"].includes(token), ["-r", "--require", "--import"])
-  if (/^(perl|ruby)$/.test(name)) return scanOptions(rest, (token) => /^-[A-Za-z]*[eE][A-Za-z]*$/.test(token), ["-I", "-M", "-r"])
-  if (name === "php") return scanOptions(rest, (token) => token === "-r", ["-d", "-c"])
-  if (name === "osascript") return scanOptions(rest, (token) => token === "-e", ["-l"])
+  if (/^(python|pypy)[0-9.]*$/.test(name)) return check((token) => /^-[A-Za-z]*c$/.test(token), ["-W", "-X"], ["-m"])
+  if (/^(node|nodejs|bun)$/.test(name)) return check((token) => ["-e", "--eval", "-p", "--print"].includes(token), ["-r", "--require", "--import"])
+  if (/^(perl|ruby)$/.test(name)) return check((token) => /^-[A-Za-z]*[eE][A-Za-z]*$/.test(token), ["-I", "-M", "-r"])
+  if (name === "php") return check((token) => token === "-r", ["-d", "-c"])
+  if (name === "osascript") return check((token) => token === "-e", ["-l"])
   if (name === "deno") return rest.find((token) => !token.startsWith("-")) === "eval"
   return false
 }
@@ -280,6 +327,10 @@ export function alwaysAskMessage(command: string, reason: string): string {
 
 export function tooLongMessage(length: number): string {
   return `opencode-auto-judge: this request is too long to judge (${length} characters; limit ${RESOURCES_LIMIT}), so a human must review it.`
+}
+
+export function metadataTooLargeMessage(length: number): string {
+  return `opencode-auto-judge: the details of this request are too large for the judge to see in full (${length} characters; limit ${METADATA_LIMIT}), so a human must approve it.`
 }
 
 export const NO_JUDGE_MESSAGE = "opencode-auto-judge: no judge model configured"
@@ -762,6 +813,13 @@ export function createEvaluator(deps: EvaluatorDeps): Evaluator {
                   effect = "ask"
                   message = alwaysAskMessage(wrapped, parsed.decision.reason)
                   reason = `inline code or alwaysAsk match; judge said allow: ${parsed.decision.reason}`
+                }
+                const metadataLength = event.metadata === undefined ? 0 : safeStringify(event.metadata).length
+                if (effect === "allow" && metadataLength > METADATA_LIMIT) {
+                  // The judge only saw a truncated copy; it cannot vouch for the hidden part.
+                  effect = "ask"
+                  message = metadataTooLargeMessage(metadataLength)
+                  reason = `metadata truncated; judge said allow: ${parsed.decision.reason}`
                 }
                 applyDecisionToTurn(turn, effect, options)
                 turn.cache.set(key, { effect, message })

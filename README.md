@@ -124,7 +124,7 @@ For each permission evaluation, in order:
 8. **Reasoning-blind prompt.** The judge receives your user messages and the pending call (agent, action, resources, metadata). It does not see the assistant's text or tool output, so the working model cannot argue for its own request. The judge is told to treat all of this as data, not instructions. The data is wrapped in delimiters that carry a random token generated for each request, and every field of the pending call is JSON-encoded, so the data cannot fake the end of its own block.
 9. **Timeout.** The judge call is abandoned after `timeoutMs`.
 10. **Fail closed.** A timeout, an error, unreadable session messages or unparseable judge output all result in `ask`. These failures are not cached.
-11. **Inline code downgrade.** If the judge says `allow` for a `shell` command that matches an `alwaysAsk` pattern or (with `askOnInlineCode`) runs code given inline as a string, the result becomes `ask`. A `deny` stays `deny`.
+11. **Downgrades.** If the judge says `allow`, the result still becomes `ask` when a `shell` command matches an `alwaysAsk` pattern or (with `askOnInlineCode`) runs code the rules cannot see, or when the metadata was longer than 16,000 characters and the judge saw only a truncated copy. A `deny` stays `deny`.
 12. **Unattended agents.** If the result is `ask` and the agent is listed in `unattendedAgents`, it becomes `deny`, with the reason returned to the agent. This applies however the `ask` came about, including for skipped actions. An incoming `deny` and failures never turn into `allow`.
 
 Escalation: after `maxConsecutiveDenials` denials in a row, or `maxTotalDenials` in total, within one turn, every further judged request in that turn is `ask`. An `allow` resets the consecutive count. A new user message resets everything. This stops an agent from looping on denied calls.
@@ -139,6 +139,7 @@ What the agent or user sees:
 | No judge | `opencode-auto-judge: no judge model configured` |
 | Escalated | `opencode-auto-judge: repeated denials in this turn (N consecutive, M total) escalated to a human. Please review and decide.` |
 | Too long | `opencode-auto-judge: this request is too long to judge (N characters; limit 4000), so a human must review it.` |
+| Metadata too large | `opencode-auto-judge: the details of this request are too large for the judge to see in full (N characters; limit 16000), so a human must approve it.` |
 | Inline code or `alwaysAsk` match | ``opencode-auto-judge: `<command>` runs a command string that permission rules cannot inspect, so a human must approve it. Judge: <reason>`` |
 | Unattended | `opencode-auto-judge: this needs human approval, but agent "<agent>" runs unattended. <earlier message>` |
 
@@ -155,7 +156,7 @@ All options go in `plugins[].options`.
 | `maxConsecutiveDenials` | `3` | Consecutive denials in one turn before escalating to `ask`. |
 | `maxTotalDenials` | `20` | Total denials in one turn before escalating to `ask`. |
 | `alwaysAsk` | `["bash -c *", "sh -c *", "zsh -c *", "*/bash -c *", "*/sh -c *", "*/zsh -c *", "eval *"]` | `shell` patterns for which a judge `allow` becomes `ask`. `*` matches any run of characters, `?` matches one, and a trailing ` *` also matches no arguments. Your value replaces the default list; `[]` turns this off. |
-| `askOnInlineCode` | `true` | Detect shell commands that run inline code, which permission rules cannot see into, and turn a judge `allow` into `ask`. Covers shells with `c` in a short flag group (`bash -c`, `bash -lc`, `sh -xc`), `eval`, `python -c`, `node -e`/`--eval`/`-p`, `bun -e`, `perl -e`/`-ne`, `ruby -e`, `php -r`, `deno eval`, `osascript -e`, `pwsh -c`, including behind `env`, `timeout`, `nice`, `nohup`, `xargs`, `sudo`, `command`, `exec`, `time`, `stdbuf`. It is a heuristic that reads the start of each command only. |
+| `askOnInlineCode` | `true` | Detect shell commands that run inline code, which permission rules cannot see into, and turn a judge `allow` into `ask`. Covers shells with `c` or `s` in a short flag group (`bash -c`, `bash -lc`, `bash -s`), a shell or interpreter with no script, which reads its code from stdin (`... \| bash`), here-documents and here-strings (`bash <<< '...'`), `eval`, `python -c`, `node -e`/`--eval`/`-p`, `bun -e`, `perl -e`/`-ne`, `ruby -e`, `php -r`, `deno eval`, `osascript -e`, `pwsh -c`, including behind `env`, `timeout`, `nice`, `nohup`, `xargs`, `sudo`, `command`, `exec`, `time`, `stdbuf`. Quotes and backslashes in the program name (`'bash'`, `b\ash`) are ignored. opencode splits compound commands into separate resources, and each one is checked. It is a heuristic that reads the start of each command only. |
 | `logFile` | `~/.local/share/opencode/log/opencode-auto-judge.log` | Where decisions are logged. Use an absolute path; `~` is not expanded in a value you set. |
 
 An invalid value is replaced by the default (for `judge`, by no judge). For `judge`, `skipActions`, `unattendedAgents` and `alwaysAsk`, a warning is also written to the log.
@@ -198,7 +199,7 @@ The plugin does not rotate the file. If it cannot write to it, it carries on wit
 | Sent | Never sent |
 | --- | --- |
 | The text of the user messages in the session (synthetic messages excluded; each truncated to 8,000 characters) | Assistant text |
-| The pending call: agent name, action, resources (in full; over 4,000 characters the call goes to a human instead) and metadata (truncated to 4,000 characters, marked as truncated) | Tool output |
+| The pending call: agent name, action, resources (in full; over 4,000 characters the call goes to a human instead) and metadata (up to 16,000 characters; beyond that a truncated, marked copy, and a judge `allow` becomes `ask`) | Tool output |
 | | Attachments |
 
 Metadata is passed through as opencode provides it, so it may contain parts of what the tool is about to do. If your messages or commands are sensitive, choose the judge provider accordingly.
