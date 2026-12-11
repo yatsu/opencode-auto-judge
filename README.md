@@ -20,9 +20,9 @@ The plugin is distributed from GitHub only; it is not published to npm.
 opencode plugin add github:yatsu/opencode-auto-judge
 ```
 
-To pin a release, add a tag, for example `github:yatsu/opencode-auto-judge#v0.1.0`.
+To pin a release, add its tag: `github:yatsu/opencode-auto-judge#vX.Y.Z` (see [Releases](https://github.com/yatsu/opencode-auto-judge/releases)).
 
-`plugin add` registers the plugin in your global configuration without options. The plugin does nothing useful until it has a `judge`, so turn the new entry in `plugins` into an object with options, as in the [example configuration](#example-configuration), keeping the same `package` value:
+`plugin add` registers the plugin in your global configuration without options. The plugin does nothing useful until it has a `judge`, so turn the new entry in `plugins` into an object with options, as in the [example configuration](#example-configuration), keeping the `package` value exactly as `plugin add` wrote it (including any `#vX.Y.Z` tag):
 
 ```json
 { "package": "github:yatsu/opencode-auto-judge", "options": { "judge": { "providerID": "<provider>", "id": "<cheap fast model>" } } }
@@ -37,12 +37,12 @@ git clone https://github.com/yatsu/opencode-auto-judge.git ~/.config/opencode/au
 ```
 
 - A local plugin path must be a **directory**, not a file.
-- A relative path is resolved from the directory of the config file that contains it.
+- A relative path is resolved from the directory of the config file that contains it. With the clone above and `~/.config/opencode/opencode.json`, use `"package": "./auto-judge"` in the [example configuration](#example-configuration).
 
 ### Uninstall
 
 ```sh
-opencode plugin remove github:yatsu/opencode-auto-judge#v0.1.1
+opencode plugin remove github:yatsu/opencode-auto-judge#vX.Y.Z
 ```
 
 Use the same specifier that is in your `plugins` entry. `plugin remove` leaves the downloaded copy under `~/.cache/opencode/npm/` (a directory named `git-opencode-auto-judge-*`); delete it too if you want the next `plugin add` to fetch from GitHub again.
@@ -79,7 +79,7 @@ You don't need to run `bun install` to use the plugin. Its dependency on `@openc
   ],
   "plugins": [
     {
-      "package": "./auto-judge",
+      "package": "github:yatsu/opencode-auto-judge",
       "options": {
         "judge": { "providerID": "<provider>", "id": "<cheap fast model>" },
         "timeoutMs": 30000,
@@ -104,7 +104,7 @@ You don't need to run `bun install` to use the plugin. Its dependency on `@openc
 }
 ```
 
-Replace `<provider>`, `<cheap fast model>` and the `logFile` path, or remove `logFile` to use the default. If you already have a config file, merge these keys into it.
+Set `package` to the value `plugin add` wrote (for example with a `#vX.Y.Z` tag), or to the directory of a [local clone](#from-a-local-clone). Replace `<provider>`, `<cheap fast model>` and the `logFile` path, or remove `logFile` to use the default. If you already have a config file, merge these keys into it.
 
 **Pick a judge from a different model family than your working model**, so the two are less likely to share the same blind spots. A cheap, fast model is a good fit because it is called often.
 
