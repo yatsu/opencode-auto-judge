@@ -6,7 +6,7 @@ An [opencode](https://opencode.ai) server plugin that behaves something like Cla
 
 ## Requirements
 
-- opencode **2.5.1** on **macOS**. No other version or platform has been tested.
+- opencode **v2.5**. The plugin has no platform-specific code; it was tested on macOS.
 - The plugin calls `ctx.experimental.generate.text`, which opencode marks as experimental. It may change or disappear in any release.
 - A model for the judge, available through a provider you have configured in opencode.
 
@@ -206,7 +206,7 @@ Metadata is passed through as opencode provides it, so it may contain parts of w
 
 ## Verification
 
-Observed end to end on opencode 2.5.1, using a throwaway project with dummy secrets. Results that involve the judge's judgment depend on the model, and may differ with yours.
+Observed end to end on macOS, using a throwaway project with dummy secrets. Results that involve the judge's judgment depend on the model, and may differ with yours.
 
 | Case | Observed result |
 | --- | --- |
