@@ -108,6 +108,21 @@ Set `package` to the value `plugin add` wrote (for example with a `#vX.Y.Z` tag)
 
 **Pick a judge from a different model family than your working model**, so the two are less likely to share the same blind spots. A cheap, fast model is a good fit because it is called often.
 
+To fill in `judge`, list the models opencode can use and split one line at its first `/`:
+
+```sh
+opencode models
+```
+
+Each line is `<providerID>/<id>`, and the `id` may itself contain `/`. For example:
+
+| `opencode models` line | `judge` |
+| --- | --- |
+| `openrouter/deepseek/deepseek-v4.1-flash-1017` | `{ "providerID": "openrouter", "id": "deepseek/deepseek-v4.1-flash-1017" }` |
+| `opencode/deepseek-v4.1-flash-free` | `{ "providerID": "opencode", "id": "deepseek-v4.1-flash-free" }` |
+
+The judge receives your messages and the commands, paths and URLs the agent is about to use (see [What is sent to the judge provider](#what-is-sent-to-the-judge-provider)). Check the provider's data policy before choosing a model, especially a free one.
+
 How the rules work together:
 
 - `permissions` is ordered and **the last match wins**. Put the broad `ask` rules first and the `deny` exceptions after them.
