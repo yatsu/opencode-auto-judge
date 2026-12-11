@@ -71,7 +71,11 @@ Unit tests do not cover the plugin loader or real models. For end-to-end checks:
   `ask` and prints `permission requested: ... auto-rejecting`; that line is how an `ask` shows up.
 - Server plugin console output is not captured anywhere. Read the decision log instead:
   `~/.local/share/opencode/log/opencode-auto-judge.log`, or the `logFile` option.
-- `opencode plugin list` shows local plugins only with `--builtin`.
+- To check that the plugin loaded, open `/plugins` in the TUI or look for the `loaded (judge=...)` log
+  line. `opencode plugin list` is unreliable: with `--standalone` it may report no plugins, without it
+  the background service may show a stale list after a change, and local plugins need `--builtin`.
+- `opencode plugin remove` leaves the downloaded copy in `~/.cache/opencode/npm/git-opencode-auto-judge-*`.
+  Delete it for a clean reinstall from GitHub.
 - Register the plugin once. A second registration (auto-discovery under `plugins/`, or the same plugin
   in global and project config) judges every call twice.
 - The background `opencode serve --service` reloads the plugin when its files change.

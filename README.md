@@ -39,6 +39,14 @@ git clone https://github.com/yatsu/opencode-auto-judge.git ~/.config/opencode/au
 - A local plugin path must be a **directory**, not a file.
 - A relative path is resolved from the directory of the config file that contains it.
 
+### Uninstall
+
+```sh
+opencode plugin remove github:yatsu/opencode-auto-judge#v0.1.1
+```
+
+Use the same specifier that is in your `plugins` entry. `plugin remove` leaves the downloaded copy under `~/.cache/opencode/npm/` (a directory named `git-opencode-auto-judge-*`); delete it too if you want the next `plugin add` to fetch from GitHub again.
+
 ### Keep one installation active
 
 Register the plugin once. Two registrations (for example a GitHub install and a local clone, or the same clone in both global and project config) add two permission hooks, and every gated call is judged twice.
@@ -108,7 +116,7 @@ How the rules work together:
 - A `tool.use` deny in `policies` is stronger still: it also overrides saved "Always allow" approvals. Repeat your most important boundaries there.
 - The judge skips the `read` tool by default, so protect secrets with `read` deny rules as shown.
 
-To confirm that the plugin loaded, look for a `loaded (judge=...)` line in the [log file](#logging). `opencode plugin list` shows local plugins only with `--builtin`.
+To confirm that the plugin loaded, start opencode and open `/plugins`, or look for a `loaded (judge=...)` line in the [log file](#logging). The `opencode plugin list` command is less reliable: with `--standalone` it may report no plugins even when the plugin is loaded, without it the background service may show a stale list right after a change, and local plugins appear only with `--builtin`.
 
 ## How a decision is made
 
