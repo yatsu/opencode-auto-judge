@@ -170,17 +170,27 @@ What the agent or user sees:
 
 All options go in `plugins[].options`.
 
-| Name | Default | Meaning |
-| --- | --- | --- |
-| `judge` | none | `{ "providerID": string, "id": string }`. The judge model. Without it, every request that is not already allowed or skipped results in `ask`. |
-| `timeoutMs` | `30000` | How long to wait for the judge, in milliseconds. |
-| `skipActions` | `["read", "glob", "grep", "question", "skill", "subagent"]` | Actions that are not sent to the judge. Your value replaces the default list. `external_directory` can never be skipped; it is removed with a warning. |
-| `unattendedAgents` | `[]` | Agent names for which `ask` becomes `deny`, because nobody is there to answer. Use it for headless workers, such as those started by another agent. |
-| `maxConsecutiveDenials` | `3` | Consecutive denials in one turn before escalating to `ask`. |
-| `maxTotalDenials` | `20` | Total denials in one turn before escalating to `ask`. |
-| `alwaysAsk` | `["bash -c *", "sh -c *", "zsh -c *", "*/bash -c *", "*/sh -c *", "*/zsh -c *", "eval *"]` | `shell` patterns for which a judge `allow` becomes `ask`. `*` matches any run of characters, `?` matches one, and a trailing ` *` also matches no arguments. Your value replaces the default list; `[]` turns this off. |
-| `askOnInlineCode` | `true` | Detect shell commands that run inline code, which permission rules cannot see into, and turn a judge `allow` into `ask`. Covers shells with `c` or `s` in a short flag group (`bash -c`, `bash -lc`, `bash -s`), a shell or interpreter with no script, which reads its code from stdin (`... \| bash`), here-documents and here-strings (`bash <<< '...'`), `eval`, `python -c`, `node -e`/`--eval`/`-p`, `bun -e`, `perl -e`/`-ne`, `ruby -e`, `php -r`, `deno eval`, `osascript -e`, `pwsh -c`, including behind `env`, `timeout`, `nice`, `nohup`, `xargs`, `sudo`, `command`, `exec`, `time`, `stdbuf`. Quotes and backslashes in the program name (`'bash'`, `b\ash`) are ignored, and a program name the shell computes (`$SHELL`, `${x}sh`, globs, brace expansion, `$'...'`) counts as inline code, as do process and command substitution (`bash <(curl ...)`, `bash $(...)`) and a shell or interpreter fed by `<`. Version or help flags alone (`bash --version`, `python3 -V`) are not matched. opencode splits compound commands into separate resources, and each one is checked. It is a heuristic that reads the start of each command only. |
-| `logFile` | `~/.local/share/opencode/log/opencode-auto-judge.log` | Where decisions are logged. Use an absolute path; `~` is not expanded in a value you set. |
+- **`judge`**: the judge model, as `{ "providerID": string, "id": string }`. Default: none. Without it, every request that is not already allowed or skipped results in `ask`.
+- **`timeoutMs`**: how long to wait for the judge, in milliseconds. Default: `30000`.
+- **`skipActions`**: actions that are not sent to the judge. Default: `["read", "glob", "grep", "question", "skill", "subagent"]`.
+  - Your value replaces the default list.
+  - `external_directory` can never be skipped; it is removed with a warning.
+- **`unattendedAgents`**: agent names for which `ask` becomes `deny`, because nobody is there to answer. Default: `[]`. Use it for headless workers, such as those started by another agent.
+- **`maxConsecutiveDenials`**: consecutive denials in one turn before escalating to `ask`. Default: `3`.
+- **`maxTotalDenials`**: total denials in one turn before escalating to `ask`. Default: `20`.
+- **`alwaysAsk`**: `shell` patterns for which a judge `allow` becomes `ask`. Default: `["bash -c *", "sh -c *", "zsh -c *", "*/bash -c *", "*/sh -c *", "*/zsh -c *", "eval *"]`.
+  - `*` matches any run of characters, `?` matches one, and a trailing ` *` also matches no arguments.
+  - Your value replaces the default list; `[]` turns this off.
+- **`askOnInlineCode`**: detect shell commands that run inline code, which permission rules cannot see into, and turn a judge `allow` into `ask`. Default: `true`. It covers:
+  - shells with `c` or `s` in a short flag group (`bash -c`, `bash -lc`, `bash -s`);
+  - a shell or interpreter with no script, which reads its code from stdin (`... | bash`), or one fed by `<`;
+  - here-documents and here-strings (`bash <<< '...'`);
+  - `eval`, `python -c`, `node -e`/`--eval`/`-p`, `bun -e`, `perl -e`/`-ne`, `ruby -e`, `php -r`, `deno eval`, `osascript -e`, `pwsh -c`;
+  - all of the above behind `env`, `timeout`, `nice`, `nohup`, `xargs`, `sudo`, `command`, `exec`, `time` or `stdbuf`;
+  - a program name the shell computes (`$SHELL`, `${x}sh`, globs, brace expansion, `$'...'`), and process and command substitution (`bash <(curl ...)`, `bash $(...)`).
+
+  Quotes and backslashes in the program name (`'bash'`, `b\ash`) are ignored. Version or help flags alone (`bash --version`, `python3 -V`) are not matched. opencode splits compound commands into separate resources, and each one is checked. It is a heuristic that reads the start of each command only.
+- **`logFile`**: where decisions are logged. Default: `~/.local/share/opencode/log/opencode-auto-judge.log`. Use an absolute path; `~` is not expanded in a value you set.
 
 An invalid value is replaced by the default (for `judge`, by no judge). For `judge`, `skipActions`, `unattendedAgents` and `alwaysAsk`, a warning is also written to the log.
 
